@@ -12,7 +12,7 @@
         "@fontsource-variable/manrope": "5.3.0",
         "@fontsource-variable/plus-jakarta-sans": "5.3.0",
         "@mapbox/mapbox-gl-draw": "^1.5.1",
-        "@ntlp/geodata-web": "github:PascalSun/ntlp-geodata-web#v0.4.0",
+        "@ntlp/geodata-web": "github:PascalSun/ntlp-geodata-web#v0.4.1",
         "@openrouter/ai-sdk-provider": "^2.10.0",
         "@tanstack/react-query": "^5.101.1",
         "ai": "^7.0.9",
@@ -281,7 +281,7 @@
 
     "@nolyfill/is-core-module": ["@nolyfill/is-core-module@1.0.39", "", {}, "sha512-nn5ozdjYQpUCZlWGuxcJY/KpxkWQs4DcbMCmKojjyrYDEAGy4Ce19NN4v5MduafTwJlbKc99UA8YhSVqq9yPZA=="],
 
-    "@ntlp/geodata-web": ["@ntlp/geodata-web@github:PascalSun/ntlp-geodata-web#eac2193", { "peerDependencies": { "lucide-react": ">=0.400", "motion": ">=12", "next": ">=15", "react": ">=19" } }, "PascalSun-ntlp-geodata-web-eac2193", "sha512-earTls0bvhxV5cRzt6LXDH/1z9H7cKqet6e/IvlxWbI2e8toAGkoc8SzfHG/eBAo5KkqGaRs3FUCcLmMM6pw+A=="],
+    "@ntlp/geodata-web": ["@ntlp/geodata-web@github:PascalSun/ntlp-geodata-web#c9dc988", { "peerDependencies": { "lucide-react": ">=0.400", "motion": ">=12", "next": ">=15", "react": ">=19" } }, "PascalSun-ntlp-geodata-web-c9dc988", "sha512-MIxKgiTO0xYvRz/noHGJVWQvSMNChAa5uBIQe1A3TcQsSupd5RPNE0LZjhudDTnSO9ofBYNvV3vKSIViq9mnow=="],
 
     "@openrouter/ai-sdk-provider": ["@openrouter/ai-sdk-provider@2.10.0", "", { "peerDependencies": { "ai": "^6.0.0", "zod": "^3.25.0 || ^4.0.0" } }, "sha512-FMsAEjLUt5pWuRE2LDC/LCvVrFjLlrEzUITH5+5SZtfq7KZ2wrOHjQVxzz92sju8S9ltpzW87CLW8/b0oBXVCw=="],
 
