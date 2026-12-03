@@ -44,8 +44,8 @@ describe("the coding model", () => {
     expect(id(chatModel("code"))).toBe("qwen3-coder-30b");
     expect(await localModelNow("local")).toBe("qwen3-6-35b-a3b-32k");
     expect(id(chatModel("local"))).toBe("qwen3-6-35b-a3b-32k");
-    process.env.CHAT_MODEL = "google/gemini-2.5-flash";
-    expect(id(chatModel("cloud"))).toBe("google/gemini-2.5-flash");
+    process.env.CHAT_MODEL = "google/gemini-3.8-flash";
+    expect(id(chatModel("cloud"))).toBe("google/gemini-3.8-flash");
   });
 });
 

@@ -12,7 +12,7 @@ import { isDown, pickLocalModel } from "./localModel";
 // answers are slower and plainer. People pick cloud or local in the chat bar (chatChoices); CHAT_PROVIDER=ollama
 // makes local the default. A third choice, code, is the gateway's coding model (OLLAMA_CODE_MODEL, default
 // qwen3-coder-30b; empty: not offered) through the same key: text only, no smaller model to fall back to.
-const DEFAULT_MODEL = "google/gemini-2.5-flash";
+const DEFAULT_MODEL = "google/gemini-3.5-flash-lite";   // gemini-2.5-flash was retired on OpenRouter (Dec 2026)
 const OLLAMA_BASE_URL = "https://ollama.ai4wa.com/v1";
 const OLLAMA_MODEL = "qwen3-8b-32k";
 const OLLAMA_FALLBACK = "qwen3.5-4b";
