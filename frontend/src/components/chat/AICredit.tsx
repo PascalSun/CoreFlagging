@@ -4,8 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { CheckCircle2, CreditCard, Cpu, KeyRound, Plus, X } from "lucide-react";
 import {
-  aud, creditFor, dollars, KEY_PRESETS, parseAmount, startTopUp, topUpLanded, topUpOffered, topUpReturn, withoutTopUp,
-  type AICredit, type CreditBlock, type OwnEndpoint, type TopUpInfo,
+  aud, creditChoices, creditFor, KEY_PRESETS, parseAmount, startTopUp, topUpLanded, topUpOffered, topUpReturn, withoutTopUp,
+  type AICredit, type ChoiceKey, type CreditBlock, type OwnEndpoint, type TopUpInfo,
 } from "@/lib/ai/credit";
 import type { ChatChoice } from "@/components/chat/ModelPicker";
 
@@ -17,10 +17,9 @@ import type { ChatChoice } from "@/components/chat/ModelPicker";
 // key is working; the pack picker; and the notice back from Stripe. The same file in the hub, MineTrace and
 // CoreFlagging: change all three.
 
-const month = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("en-AU", { day: "numeric", month: "long", timeZone: "Australia/Perth" }) : "the 1st of next month");
-
-/** The note in place of an error: why the cloud model is not answering, and the ways on (the local model, their own
- *  key, and a top-up when it is offered). Picking a model asks again; a top-up opens the pack picker. */
+/** The note in place of an error: why the cloud model is not answering, and the ways on, said as a short list of
+ *  choices (top up, our GPUs, your own key: "pick one of three") with one button each, in the same order and words.
+ *  Picking a model asks again; a top-up opens the pack picker. */
 export function CreditChoice({ block, endpoints, local, onPick, onAddKey, topup, onTopUp }: {
   block: Pick<CreditBlock, "why" | "credit" | "resets"> & { topup?: TopUpInfo | null };
   /** the person's own keys */
@@ -33,34 +32,37 @@ export function CreditChoice({ block, endpoints, local, onPick, onAddKey, topup,
   topup?: TopUpInfo | null;
   onTopUp?: () => void;
 }) {
-  const house = block.why === "house_key";
-  const canTopUp = !!onTopUp && topUpOffered(topup ?? block.topup, block.why);
-  const title = house ? "Our cloud model is out of credit for now" : "You have used this month's AI credit";
-  const text = house
-    ? "The local model on our own GPUs is free and has no limit, or use your own API key. The cloud model comes back once its credit is topped up."
-    : `Your ${block.credit != null ? dollars(block.credit) + " " : ""}on our cloud model is spent until ${month(block.resets)}. The local model on our own GPUs is free and has no limit, or use your own API key; neither counts against your credit.${canTopUp ? " Or top up to keep using the cloud model." : ""}`;
+  const t = topup ?? block.topup ?? null;
+  const offered = !!onTopUp && topUpOffered(t, block.why);
+  // the free credit is said in A$ when the platform gives its rate, whether or not a top-up is offered
+  const c = creditChoices({ why: block.why, credit: block.credit, resets: block.resets, topup: t ? { ...t, on: offered } : null, local: !!local });
   const btn = "inline-flex min-h-8 items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-500";
+  const plain = `${btn} border-amber-300 bg-white text-slate-800 hover:bg-amber-100`;
+  const button = (k: ChoiceKey) => {
+    if (k === "topup") return <button key={k} type="button" onClick={onTopUp} data-testid="ai-credit-topup" className={plain}><CreditCard size={12} aria-hidden /> Top up</button>;
+    if (k === "local") return local && (
+      <button key={k} type="button" onClick={() => onPick("local")} className={`${btn} border-slate-900 bg-slate-900 text-white hover:bg-slate-800`}>
+        <Cpu size={12} aria-hidden /> Use our GPUs, free <span className="font-normal text-white/70">· {local.model}</span>
+      </button>
+    );
+    return endpoints.length ? endpoints.map((e) => (
+      <button key={`own:${e.id}`} type="button" onClick={() => onPick(`own:${e.id}`)} className={plain}>
+        <KeyRound size={12} aria-hidden /> Use your own key <span className="font-normal text-slate-500">· {e.name}</span>
+      </button>
+    )) : <button key={k} type="button" onClick={onAddKey} className={plain}><KeyRound size={12} aria-hidden /> Use your own key</button>;
+  };
   return (
     <div role="status" data-testid="ai-credit-choice" className="rounded-xl border border-amber-200 bg-amber-50/90 px-3 py-2.5 text-xs text-amber-950">
-      <p className="font-semibold">{title}</p>
-      <p className="mt-0.5 leading-relaxed text-amber-900/90">{text}</p>
+      <p className="font-semibold">{c.title}</p>
+      <p className="mt-0.5 leading-relaxed text-amber-900/90">{c.lead}</p>
+      <ul className="mt-1 list-disc space-y-0.5 pl-4 leading-relaxed text-amber-900/90">
+        {c.items.map((i) => <li key={i.key}>{i.line}</li>)}
+      </ul>
       <div className="mt-2 flex flex-wrap gap-1.5">
-        {endpoints.map((e) => (
-          <button key={e.id} type="button" onClick={() => onPick(`own:${e.id}`)} className={`${btn} border-amber-300 bg-white text-slate-800 hover:bg-amber-100`}>
-            <KeyRound size={12} aria-hidden /> Use {e.name}
-          </button>
-        ))}
-        <button type="button" onClick={onAddKey} className={`${btn} border-amber-300 bg-white text-slate-800 hover:bg-amber-100`}>
-          {endpoints.length ? <Plus size={12} aria-hidden /> : <KeyRound size={12} aria-hidden />} {endpoints.length ? "Add another key" : "Use your own key"}
-        </button>
-        {canTopUp && (
-          <button type="button" onClick={onTopUp} data-testid="ai-credit-topup" className={`${btn} border-amber-300 bg-white text-slate-800 hover:bg-amber-100`}>
-            <CreditCard size={12} aria-hidden /> Top up
-          </button>
-        )}
-        {local && (
-          <button type="button" onClick={() => onPick("local")} className={`${btn} border-slate-900 bg-slate-900 text-white hover:bg-slate-800`}>
-            <Cpu size={12} aria-hidden /> Use the local model, free <span className="font-normal text-white/70">· {local.model}</span>
+        {c.items.map((i) => button(i.key))}
+        {endpoints.length > 0 && (
+          <button type="button" onClick={onAddKey} className="inline-flex min-h-8 items-center gap-1 px-1 text-xs font-medium text-amber-900 underline-offset-2 hover:underline">
+            <Plus size={12} aria-hidden /> Add another key
           </button>
         )}
       </div>

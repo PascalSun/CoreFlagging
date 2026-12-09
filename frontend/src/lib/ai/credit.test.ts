@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
-  aud, beforeTurn, blockOf, creditErrorOf, creditFor, creditLeft, dollars, fetchCredit, fetchOwnEndpoint, isCreditError, ownEndpoints, ownId,
+  aud, beforeTurn, blockOf, creditChoices, creditErrorOf, creditFor, freeCredit, creditLeft, dollars, fetchCredit, fetchOwnEndpoint, isCreditError, ownEndpoints, ownId,
   parseAmount, spendByApp, startTopUp, streamErrorText, topUpLanded, topUpLine, topUpOffered, topUpReturn, turnCost, withoutTopUp,
   type AICredit, type TopUpInfo,
 } from "./credit";
@@ -242,5 +242,36 @@ describe("top-ups", () => {
     expect(await startTopUp({ token: "t", amount: 1, returnTo: "x", fetcher: said.f })).toEqual({ error: "A top-up is between A$5 and A$500." });
     const down = fake(() => { throw new Error("offline"); });
     expect(await startTopUp({ token: "t", amount: 10, returnTo: "x", fetcher: down.f })).toEqual({ error: "The site did not answer. Try again." });
+  });
+});
+
+describe("the callout's choices", () => {
+  const resets = "2026-12-31T16:00:00+00:00";
+  test("past the free credit, with top-ups on: three, in the buttons' order, the credit in A$", () => {
+    const c = creditChoices({ why: "credit", credit: 2, resets, topup: topup({ aud_per_usd: 1.55 }), local: true });
+    expect(c.title).toBe("You have used this month's free AI credit");
+    expect(c.lead).toBe("Your A$3.10 of free credit renews on 1 January. To keep going, pick one of three:");
+    expect(c.items.map((i) => i.key)).toEqual(["topup", "local", "own"]);
+    expect(c.items[0].line).toBe("Top up: buy more credit for the cloud model (from A$5.00)");
+    expect(c.items[1].line).toBe("Use our GPUs: the local model, free and unlimited");
+    expect(c.items[2].line).toBe("Use your own key: your own model provider, billed to you");
+  });
+  test("top-ups off: two; no rate: US$ said plainly; no local model: one", () => {
+    const c = creditChoices({ why: "credit", credit: 2, resets: null, topup: topup({ on: false }), local: true });
+    expect(c.items.map((i) => i.key)).toEqual(["local", "own"]);
+    expect(c.lead).toBe("Your US$2.00 of free credit renews on the 1st of next month. To keep going, pick one of two:");
+    const one = creditChoices({ why: "credit", credit: null, topup: null, local: false });
+    expect(one.lead).toBe("It renews on the 1st of next month. To keep going, use your own key.");
+  });
+  test("our key out of money: no top-up, two choices", () => {
+    const c = creditChoices({ why: "house_key", credit: 2, topup: topup(), local: true });
+    expect(c.title).toBe("Our cloud model is out of credit for now");
+    expect(c.items.map((i) => i.key)).toEqual(["local", "own"]);
+    expect(c.lead).toMatch(/pick one of two:$/);
+  });
+  test("the free credit", () => {
+    expect(freeCredit(2, topup({ aud_per_usd: 1.55 }))).toBe("A$3.10");
+    expect(freeCredit(2, null)).toBe("US$2.00");
+    expect(freeCredit(null)).toBe("");
   });
 });

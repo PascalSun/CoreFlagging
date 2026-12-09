@@ -288,3 +288,36 @@ export function topUpLine(c: AICredit | null | undefined): string | null {
   if (!t || !(t.balance > 0)) return null;
   return `Top-up balance: ${aud(t.balance)}${t.using ? ", in use" : ""}`;
 }
+
+// ── the callout's choices (#1219: "pick one of three") ───────────────────────────────────────────────────────────
+
+/** The free credit in Australian dollars when the platform gives its rate (the same one the top-up balance is kept
+ *  at), so the callout does not mix US and Australian dollars; else plainly in US dollars. */
+export function freeCredit(usd: number | null | undefined, t?: TopUpInfo | null): string {
+  if (usd == null) return "";
+  return t?.aud_per_usd ? aud(usd * t.aud_per_usd) : `US$${usd.toFixed(2)}`;
+}
+
+export type ChoiceKey = "topup" | "local" | "own";
+export type Choices = { title: string; lead: string; items: { key: ChoiceKey; line: string }[] };
+
+const COUNT = ["", "", "two", "three"];
+
+/** What the callout says, and the ways on in the order its buttons show them: top up (only when offered and our own
+ *  key works), our GPUs (when the local model is offered now), the person's own key (always). */
+export function creditChoices(o: { why: CreditBlock["why"]; credit?: number | null; resets?: string | null; topup?: TopUpInfo | null; local: boolean }): Choices {
+  const house = o.why === "house_key";
+  const items: Choices["items"] = [];
+  if (!house && o.topup?.on) items.push({ key: "topup", line: `Top up: buy more credit for the cloud model (from ${aud(o.topup.min || 5)})` });
+  if (o.local) items.push({ key: "local", line: "Use our GPUs: the local model, free and unlimited" });
+  items.push({ key: "own", line: "Use your own key: your own model provider, billed to you" });
+  const pick = items.length > 1 ? `pick one of ${COUNT[items.length]}:` : "use your own key.";
+  if (house) {
+    return { title: "Our cloud model is out of credit for now", items,
+      lead: `It comes back once its credit is topped up; topping up your own credit would not help until then. To keep going, ${pick}` };
+  }
+  const free = freeCredit(o.credit, o.topup);
+  const when = o.resets ? new Date(o.resets).toLocaleDateString("en-AU", { day: "numeric", month: "long", timeZone: "Australia/Perth" }) : "the 1st of next month";
+  return { title: "You have used this month's free AI credit", items,
+    lead: `${free ? `Your ${free} of free credit` : "It"} renews on ${when}. To keep going, ${pick}` };
+}
