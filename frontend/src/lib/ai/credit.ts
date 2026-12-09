@@ -128,8 +128,9 @@ export function turnCost(steps: readonly StepLike[] | undefined | null, last?: S
   return said ? Math.round(sum * 1e6) / 1e6 : null;
 }
 
-// OpenRouter answers 402 when the key is out of money ("Insufficient credits", "requires more credits", a key's limit)
-const CREDIT_ERROR = /\(402\)|\b402\b|out of credit|insufficient (?:credit|fund|balance)|more credits|credit limit|key limit|payment required/i;
+// OpenRouter answers 402 when the key is out of money ("Insufficient credits", "requires more credits", a key's limit,
+// "would exceed your available credits given your current in-flight requests … or add credits")
+const CREDIT_ERROR = /\(402\)|\b402\b|out of credit|insufficient (?:credit|fund|balance)|more credits|available credits|add credits|credit limit|key limit|payment required/i;
 
 /** A provider's refusal for want of money. */
 export const isCreditError = (msg: string) => CREDIT_ERROR.test(msg);

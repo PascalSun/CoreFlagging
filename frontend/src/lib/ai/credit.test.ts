@@ -113,6 +113,7 @@ describe("after a turn", () => {
 
   test("OpenRouter's refusal for credit on our key becomes the page's choice; on their own key, its own words", () => {
     expect(isCreditError("Insufficient credits. Add more using https://openrouter.ai/settings/credits")).toBe(true);
+    expect(isCreditError("This request would exceed your available credits given your current in-flight requests. Retry after in-flight requests settle, or add credits.")).toBe(true);
     expect(isCreditError("This request requires more credits")).toBe(true);
     expect(isCreditError("timeout")).toBe(false);
     expect(streamErrorText(new Error("402 Insufficient credits"), "house")).toBe("ai_credit:house_key");
