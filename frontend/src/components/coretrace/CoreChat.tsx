@@ -4,6 +4,8 @@ import { MicButton } from "@/components/MicButton";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ModelPicker, ModelTag, useChatModel } from "@/components/chat/ModelPicker";
+import { AddKeyDialog, CreditChoice } from "@/components/chat/AICredit";
+import { creditErrorOf } from "@/lib/ai/credit";
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, lastAssistantMessageIsCompleteWithToolCalls } from "ai";
 import { Streamdown, type Components } from "streamdown";
@@ -121,7 +123,9 @@ export function CoreChat({ context, onOpen, signedIn, onSignIn }: {
     if (document.activeElement !== el) el.scrollTop = el.scrollHeight;
   }, [input]);
 
-  const { options: llmOptions, choice: llmChoice, setChoice: setLlm, ref: llmRef } = useChatModel();   // cloud or local model, picked in the panel's header
+  // cloud, local or the person's own key (#1215), picked in the panel's header, which also says what is left of their AI credit
+  const { options: llmOptions, choice: llmChoice, setChoice: setLlm, ref: llmRef, credit: aiCredit, endpoints: ownKeys, refresh: refreshCredit } = useChatModel(authToken);
+  const [addingKey, setAddingKey] = useState(false);
   // the panel header's slot for the chat's tools (CoreTraceMap renders it before this mounts)
   const [toolsSlot, setToolsSlot] = useState<HTMLElement | null>(null);
   useEffect(() => { const id = requestAnimationFrame(() => setToolsSlot(document.getElementById("corechat-tools"))); return () => cancelAnimationFrame(id); }, []);
@@ -149,6 +153,10 @@ export function CoreChat({ context, onOpen, signedIn, onSignIn }: {
     },
   });
   const busy = status === "submitted" || status === "streaming";
+  // #1215: a turn the platform's model key would not take (their AI credit used up, or the key out of money)
+  const creditStop = error ? creditErrorOf(error.message) : null;
+  const ownKeyError = error && error.message.startsWith("own_key") ? error.message : null;
+  useEffect(() => { if (status === "ready" || status === "error") void refreshCredit(); }, [status, refreshCredit]);
 
   // The conversation is kept on the platform, as on the hub and MineTrace: it survives a reload,
   // and staff can read it there. Loaded once on sign-in, saved after each finished answer.
@@ -220,7 +228,10 @@ export function CoreChat({ context, onOpen, signedIn, onSignIn }: {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {/* the model (Cloud / Local) sits in the panel's header beside the close button (CoreTraceMap's slot) */}
-      {toolsSlot && createPortal(<ModelPicker compact options={llmOptions} choice={llmChoice} onChange={setLlm} disabled={busy} />, toolsSlot)}
+      {toolsSlot && createPortal(<ModelPicker compact options={llmOptions} choice={llmChoice} onChange={setLlm} disabled={busy}
+        credit={aiCredit} onAddKey={() => setAddingKey(true)} />, toolsSlot)}
+      {addingKey && <AddKeyDialog token={authToken} known={ownKeys} onClose={() => setAddingKey(false)}
+        onAdded={(_, added) => { setAddingKey(false); void refreshCredit(); if (added) { setLlm(`own:${added.id}`); if (creditStop) void regenerate(); } }} />}
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
         {messages.length > 0 && (
           <div className="sticky top-0 z-10 -mx-4 -mt-3 mb-1 flex justify-end bg-gradient-to-b from-white via-white/90 to-transparent px-4 pt-2 pb-3">
@@ -271,9 +282,15 @@ export function CoreChat({ context, onOpen, signedIn, onSignIn }: {
           </div>
         ))}
         {status === "submitted" && <div className="flex items-center gap-2 py-2 text-xs text-slate-500"><Loader2 size={13} className="animate-spin" />Reading the scans…</div>}
-        {error && (
+        {!busy && creditStop && (
+          <div className="my-2">
+            <CreditChoice block={creditStop} endpoints={ownKeys} local={llmOptions.find((o) => o.id === "local") ?? null}
+              onPick={(c) => { setLlm(c); void regenerate(); }} onAddKey={() => setAddingKey(true)} />
+          </div>
+        )}
+        {error && !creditStop && (
           <div className="my-2 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg bg-red-50 px-3 py-2 text-xs text-red-800">
-            <span>{/provider_unavailable/.test(error.message) ? "The language model is busy or unavailable. Try again in a minute." : "That did not work. Try again, or ask it differently."}</span>
+            <span>{ownKeyError ? `Your own key did not answer${ownKeyError.length > 8 ? `: ${ownKeyError.slice(8)}` : ""}. Check it, or pick another model.` : /provider_unavailable/.test(error.message) ? "The language model is busy or unavailable. Try again in a minute." : "That did not work. Try again, or ask it differently."}</span>
             {retryable && (
               <button type="button" onClick={() => void regenerate()}
                 className="inline-flex items-center gap-1 rounded-md border border-red-200 bg-white px-1.5 py-0.5 font-medium text-red-800 transition-colors hover:bg-red-100">

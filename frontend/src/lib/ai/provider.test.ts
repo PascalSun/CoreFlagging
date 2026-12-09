@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { chatChoices, chatChoicesNow, chatModel, chatModelId, chatTag, localModelNow } from "./provider";
+import { chatChoices, chatChoicesNow, chatKey, chatModel, chatModelId, chatTag, localModelNow } from "./provider";
 
 const ENV = { ...process.env };
 afterEach(() => { process.env = { ...ENV }; });
@@ -79,5 +79,26 @@ describe("what the chat bar offers now", () => {
     expect(ids(await chatChoicesNow(gw([], true)))).toEqual(["cloud", "local", "code"]);
     delete process.env.OLLAMA_BASE_URL; delete process.env.OLLAMA_API_KEY;
     expect(ids(await chatChoicesNow(gw([], true)))).toEqual(["cloud"]);
+  });
+});
+
+describe("the person's own key (#1215)", () => {
+  const own = { id: "e1", name: "My OpenRouter", base_url: "https://openrouter.ai/api/v1/", model: "openai/gpt-4.1-mini", api_key: "sk" };
+
+  test("a turn on it runs on their key, is logged as theirs and tagged with its name", () => {
+    expect(chatKey("cloud", own)).toBe("own");
+    expect(chatModelId("cloud", undefined, own)).toBe("own/openai/gpt-4.1-mini");
+    expect(chatTag("cloud", undefined, own)).toEqual({ llm: "own", model: "My OpenRouter · Gpt 4.1 Mini" });
+    const m = chatModel("cloud", undefined, own) as unknown as { modelId?: string };
+    expect(m.modelId).toBe("openai/gpt-4.1-mini");
+  });
+
+  test("otherwise the cloud model is the platform's key, and our GPUs are local", () => {
+    gateway();
+    expect(chatKey("cloud")).toBe("house");
+    expect(chatKey("local")).toBe("local");
+    expect(chatKey("code")).toBe("local");
+    delete process.env.CHAT_PROVIDER;
+    expect(chatKey(undefined)).toBe("house");
   });
 });
