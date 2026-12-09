@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
-import { KeyRound, LogOut, ShieldAlert, ShieldCheck } from "lucide-react";
+import { KeyRound, LogOut, ShieldAlert, ShieldCheck, Wallet } from "lucide-react";
 
 import { AccountDialog } from "@/components/auth/AccountDialog";
 import { clearAuth, getAuth, graceDaysLeft, isVerified } from "@/lib/auth";
@@ -101,6 +101,13 @@ export function AccountMenu() {
                 <ShieldAlert size={15} /> {t("ac.verifyNow")}
               </button>
             )}
+            {/* PascalSun/Groundwork#1219: the AI credit, top-ups and one's own model keys, on a page of its own */}
+            <button
+              type="button" onClick={() => { setOpen(false); router.push("/account/ai"); }}
+              className="flex items-center gap-2 rounded-xl px-2.5 py-2 text-left text-sm font-medium text-slate-700 transition hover:bg-slate-900/5 hover:text-slate-900"
+            >
+              <Wallet size={15} /> {t("ac.aiKeys")}
+            </button>
             <button
               type="button" onClick={() => { setOpen(false); setDialog(true); }}
               className="flex items-center gap-2 rounded-xl px-2.5 py-2 text-left text-sm font-medium text-slate-700 transition hover:bg-slate-900/5 hover:text-slate-900"

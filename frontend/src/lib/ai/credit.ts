@@ -33,7 +33,7 @@ export type AICredit = {
   topup?: TopUpInfo | null;
 };
 /** One of the person's own model endpoints, as a page sees it: never its key. */
-export type OwnEndpoint = { id: string; name: string; model: string; host: string; key: string };
+export type OwnEndpoint = { id: string; name: string; model: string; host: string; key: string; base_url?: string };
 /** What a chat route answers (HTTP 402) instead of a turn it would not send on the platform's key. */
 export type CreditBlock = {
   error: "ai_credit"; why: "credit" | "house_key"; message: string;
@@ -208,7 +208,7 @@ export function ownEndpoints(state: unknown): OwnEndpoint[] {
     const x = e as { id: string; name: string; model: string; base_url: string; key?: string };
     let host = "";
     try { host = new URL(x.base_url).host; } catch { /* not a URL */ }
-    return { id: String(x.id), name: String(x.name), model: String(x.model), host, key: String(x.key ?? "") };
+    return { id: String(x.id), name: String(x.name), model: String(x.model), host, key: String(x.key ?? ""), base_url: String(x.base_url ?? "") };
   });
 }
 
@@ -260,7 +260,7 @@ export function withoutTopUp(href: string): string {
 }
 
 /** The payment has landed: the platform counts more paid than before the person left for Stripe. */
-export function topUpLanded(before: TopUpInfo | null | undefined, now: TopUpInfo | null | undefined): boolean {
+export function topUpLanded(before: Pick<TopUpInfo, "paid"> | null | undefined, now: TopUpInfo | null | undefined): boolean {
   return !!now && now.paid > (before?.paid ?? 0) + 0.001;
 }
 

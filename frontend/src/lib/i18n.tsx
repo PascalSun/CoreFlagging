@@ -261,7 +261,7 @@ const EN = {
   "ve.send": "Send code", "ve.sending": "Sending…", "ve.verify": "Verify", "ve.verifying": "Verifying…",
   "ve.resend": "Use a different email or resend the code", "ve.codeAria": "Verification code",
   "ac.aria": "Account", "ac.signedInAs": "Signed in as", "ac.verified": "Email verified",
-  "ac.account": "Account & password", "ac.signOut": "Sign out",
+  "ac.account": "Account & password", "ac.aiKeys": "AI credit & keys", "ac.signOut": "Sign out",
   "acp.title": "Your account", "acp.back": "Back to the map", "acp.email": "Email", "acp.verifiedOn": "Verified",
   "acp.pwTitle": "Password", "acp.pwBody": "Use it to sign in to the platform next time, or for the MCP connector login (ChatGPT, Claude and other agents). The welcome email holds the first one; set your own here.",
   "acp.pwNew": "New password", "acp.pwConfirm": "Confirm new password", "acp.pwMismatch": "The two passwords do not match.",
