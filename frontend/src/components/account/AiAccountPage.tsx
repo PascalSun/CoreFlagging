@@ -59,7 +59,13 @@ export function AiAccountPage({ appName, homeHref, signInHref, chatStart = false
   const load = useCallback(async () => {
     const t = await token();
     if (!t) { setLoaded(true); return null; }
-    const [mine, list] = await Promise.all([loadMine(t), loadTopUps(t)]);
+    let [mine, list] = await Promise.all([loadMine(t), loadTopUps(t)]);
+    if (!mine?.credit) {
+      // most often a sign-in token that has run out (the platform answers 401 and the credit comes back empty):
+      // refresh it once and ask again, as the rest of the app does
+      const fresh = await refreshAccessToken().catch(() => null);
+      if (fresh) [mine, list] = await Promise.all([loadMine(fresh), loadTopUps(fresh)]);
+    }
     if (mine) { setCredit(mine.credit); setKeys(mine.endpoints ?? []); }
     if (list) setRows(list);
     setFailed(!mine);
@@ -195,7 +201,9 @@ function TopUpPanel({ topup, token }: { topup: TopUpInfo | null; token: () => Pr
   return (
     <section id="topup" aria-labelledby="topup-h" className={`${PANEL} scroll-mt-24`}>
       <h2 id="topup-h" className={H2}><CreditCard size={17} className="text-sky-600" /> Top up</h2>
-      {!topup?.on ? (
+      {!topup ? (
+        <p className="mt-3 text-[14px] text-slate-500">Your credit did not load, so a top-up cannot start. Reload the page, or sign out and in again.</p>
+      ) : !topup.on ? (
         <p className="mt-3 text-[14px] text-slate-500">Top-ups are not available right now.</p>
       ) : (
         <>
