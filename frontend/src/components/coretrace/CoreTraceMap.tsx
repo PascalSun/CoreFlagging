@@ -26,6 +26,7 @@ import { HoleSheet } from "@/components/coretrace/HoleSheet";
 import { coretraceBase } from "@/lib/sites";
 import { useIsMobile } from "@/lib/useIsMobile";
 import { cn } from "@/lib/utils";
+import { topUpReturn } from "@/lib/ai/credit";
 
 const glass = "rounded-2xl border border-white/60 bg-white/80 shadow-glass backdrop-blur-xl";
 
@@ -81,9 +82,10 @@ export function CoreTraceMap() {
     document.body.style.cursor = "col-resize"; document.body.style.userSelect = "none";
     window.addEventListener("pointermove", move); window.addEventListener("pointerup", up);
   };
-  // on a phone the column would cover the map: start closed there
+  // on a phone the column would cover the map: start closed there, except back from a top-up's payment (its notice
+  // is the chat's; Groundwork#1219)
   // eslint-disable-next-line react-hooks/set-state-in-effect
-  useEffect(() => { if (mobile) setChatOpen(false); }, [mobile]);
+  useEffect(() => { if (mobile && !topUpReturn(window.location.search)) setChatOpen(false); }, [mobile]);
   // a search can be linked to (the regions page does)
   const [q, setQ] = useState(sp.get("q") ?? "");
   const [upload, setUpload] = useState(false); const [verify, setVerify] = useState(false);

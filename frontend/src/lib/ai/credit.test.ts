@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import {
-  beforeTurn, blockOf, creditErrorOf, creditLeft, dollars, fetchCredit, fetchOwnEndpoint, isCreditError, ownEndpoints, ownId,
-  spendByApp, streamErrorText, turnCost, type AICredit,
+  aud, beforeTurn, blockOf, creditChoices, creditErrorOf, creditFor, freeCredit, creditLeft, dollars, fetchCredit, fetchOwnEndpoint, isCreditError, ownEndpoints, ownId,
+  parseAmount, spendByApp, startTopUp, streamErrorText, topUpLanded, topUpLine, topUpOffered, topUpReturn, turnCost, withoutTopUp,
+  type AICredit, type TopUpInfo,
 } from "./credit";
 
 // #1215: the AI credit before a turn, the cost after it, and what the page says when the platform's key may not be used
@@ -159,5 +160,118 @@ describe("on the page", () => {
     ]);
     expect(ownEndpoints(null)).toEqual([]);
     expect(ownEndpoints({ endpoints: "x" })).toEqual([]);
+  });
+});
+
+// #1219: paid top-ups
+
+const topup = (over: Partial<TopUpInfo> = {}): TopUpInfo => ({
+  on: true, currency: "AUD", balance: 0, paid: 0, packs: [10, 25, 50], min: 5, max: 500, fee: 1.4, ...over,
+});
+
+describe("top-ups", () => {
+  test("offered only when the platform offers them and the person's credit, not our key, is what stops the cloud model", () => {
+    expect(topUpOffered(topup(), "credit")).toBe(true);
+    expect(topUpOffered(topup(), null)).toBe(true);
+    expect(topUpOffered(topup(), "house_key")).toBe(false);
+    expect(topUpOffered(topup(), "credit", false)).toBe(false);
+    expect(topUpOffered(topup({ on: false }), "credit")).toBe(false);
+    expect(topUpOffered(null, "credit")).toBe(false);
+    expect(topUpOffered(undefined, "credit")).toBe(false);
+  });
+
+  test("what a payment gives: less GST in Australia, over the fee", () => {
+    expect(creditFor(14, 1.4, true)).toBe(9.09);
+    expect(creditFor(14, 1.4, false)).toBe(10);
+    expect(creditFor(10, 1.4, true)).toBe(6.49);
+    expect(creditFor(10, 0, false)).toBe(7.14);
+    expect(aud(9.091)).toBe("A$9.09");
+    expect(aud(10)).toBe("A$10.00");
+  });
+
+  test("another amount is typed in dollars, between the least and the most", () => {
+    expect(parseAmount("12", 5, 500)).toEqual({ ok: true, amount: 12 });
+    expect(parseAmount(" A$12.50 ", 5, 500)).toEqual({ ok: true, amount: 12.5 });
+    expect(parseAmount("$1,000", 5, 5000)).toEqual({ ok: true, amount: 1000 });
+    expect(parseAmount("4.99", 5, 500)).toEqual({ ok: false, error: "The smallest top-up is A$5.00." });
+    expect(parseAmount("501", 5, 500)).toEqual({ ok: false, error: "The largest top-up is A$500.00." });
+    for (const bad of ["", "abc", "12.345", "-5", "1e3"]) expect(parseAmount(bad, 5, 500).ok).toBe(false);
+  });
+
+  test("back from Stripe: the address says how it went, and loses it", () => {
+    expect(topUpReturn("?topup=success")).toBe("success");
+    expect(topUpReturn("?a=1&topup=cancel")).toBe("cancel");
+    expect(topUpReturn("?topup=granted")).toBeNull();
+    expect(topUpReturn("")).toBeNull();
+    expect(withoutTopUp("https://geo.nlp-tlp.org/map?x=1&topup=success#c")).toBe("https://geo.nlp-tlp.org/map?x=1#c");
+    expect(withoutTopUp("https://minetrace.nlp-tlp.org/?topup=cancel")).toBe("https://minetrace.nlp-tlp.org/");
+  });
+
+  test("the payment has landed once the platform counts more paid", () => {
+    expect(topUpLanded(topup({ paid: 14 }), topup({ paid: 28 }))).toBe(true);
+    expect(topUpLanded(topup({ paid: 14 }), topup({ paid: 14 }))).toBe(false);
+    expect(topUpLanded(null, topup({ paid: 10 }))).toBe(true);
+    expect(topUpLanded(topup(), null)).toBe(false);
+  });
+
+  test("the menu's line: the balance, and whether it is in use", () => {
+    expect(topUpLine(credit({ topup: topup({ balance: 8.31 }) }))).toBe("Top-up balance: A$8.31");
+    expect(topUpLine(credit({ topup: topup({ balance: 8.31, using: true }) }))).toBe("Top-up balance: A$8.31, in use");
+    expect(topUpLine(credit({ topup: topup() }))).toBeNull();
+    expect(topUpLine(credit())).toBeNull();
+    expect(topUpLine(null)).toBeNull();
+  });
+
+  test("a block carries the top-ups the platform said", () => {
+    const b = blockOf(credit({ allowed: false, why: "credit", over: true, message: "m", topup: topup() }));
+    expect(b?.topup?.on).toBe(true);
+    expect(blockOf(credit({ allowed: false, why: "credit", message: "m" }))?.topup).toBeNull();
+  });
+
+  test("starting one asks this site's server, and only a Stripe page is followed", async () => {
+    const ok = fake(() => Response.json({ id: "t", url: "https://checkout.stripe.com/c/pay/cs_test_1" }, { status: 201 }));
+    expect(await startTopUp({ token: "tok", amount: 25, returnTo: "https://geo.nlp-tlp.org/map", fetcher: ok.f })).toEqual({ url: "https://checkout.stripe.com/c/pay/cs_test_1" });
+    expect(ok.calls[0].url).toBe("/api/ai-credit/topup");
+    expect(JSON.parse(String(ok.calls[0].init?.body))).toEqual({ amount_aud: 25, return_to: "https://geo.nlp-tlp.org/map" });
+    expect((ok.calls[0].init?.headers as Record<string, string>).Authorization).toBe("Bearer tok");
+    const elsewhere = fake(() => Response.json({ url: "https://evil.example.com/pay" }, { status: 201 }));
+    expect(await startTopUp({ token: "t", amount: 10, returnTo: "x", fetcher: elsewhere.f })).toEqual({ error: "The payment page did not open. Try again in a minute." });
+    const off = fake(() => Response.json({ error: "topups_off" }, { status: 503 }));
+    expect(await startTopUp({ token: "t", amount: 10, returnTo: "x", fetcher: off.f })).toEqual({ error: "Top-ups are not available right now." });
+    const said = fake(() => Response.json({ error: "amount", message: "A top-up is between A$5 and A$500." }, { status: 400 }));
+    expect(await startTopUp({ token: "t", amount: 1, returnTo: "x", fetcher: said.f })).toEqual({ error: "A top-up is between A$5 and A$500." });
+    const down = fake(() => { throw new Error("offline"); });
+    expect(await startTopUp({ token: "t", amount: 10, returnTo: "x", fetcher: down.f })).toEqual({ error: "The site did not answer. Try again." });
+  });
+});
+
+describe("the callout's choices", () => {
+  const resets = "2026-12-31T16:00:00+00:00";
+  test("past the free credit, with top-ups on: three, in the buttons' order, the credit in A$", () => {
+    const c = creditChoices({ why: "credit", credit: 2, resets, topup: topup({ aud_per_usd: 1.55 }), local: true });
+    expect(c.title).toBe("You have used this month's free AI credit");
+    expect(c.lead).toBe("Your A$3.10 of free credit renews on 1 January. To keep going, pick one of three:");
+    expect(c.items.map((i) => i.key)).toEqual(["topup", "local", "own"]);
+    expect(c.items[0].line).toBe("Top up: buy more credit for the cloud model (from A$5.00)");
+    expect(c.items[1].line).toBe("Use our GPUs: the local model, free and unlimited");
+    expect(c.items[2].line).toBe("Use your own key: your own model provider, billed to you");
+  });
+  test("top-ups off: two; no rate: US$ said plainly; no local model: one", () => {
+    const c = creditChoices({ why: "credit", credit: 2, resets: null, topup: topup({ on: false }), local: true });
+    expect(c.items.map((i) => i.key)).toEqual(["local", "own"]);
+    expect(c.lead).toBe("Your US$2.00 of free credit renews on the 1st of next month. To keep going, pick one of two:");
+    const one = creditChoices({ why: "credit", credit: null, topup: null, local: false });
+    expect(one.lead).toBe("It renews on the 1st of next month. To keep going, use your own key.");
+  });
+  test("our key out of money: no top-up, two choices", () => {
+    const c = creditChoices({ why: "house_key", credit: 2, topup: topup(), local: true });
+    expect(c.title).toBe("Our cloud model is out of credit for now");
+    expect(c.items.map((i) => i.key)).toEqual(["local", "own"]);
+    expect(c.lead).toMatch(/pick one of two:$/);
+  });
+  test("the free credit", () => {
+    expect(freeCredit(2, topup({ aud_per_usd: 1.55 }))).toBe("A$3.10");
+    expect(freeCredit(2, null)).toBe("US$2.00");
+    expect(freeCredit(null)).toBe("");
   });
 });
