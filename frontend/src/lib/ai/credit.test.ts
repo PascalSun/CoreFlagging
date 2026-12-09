@@ -155,8 +155,8 @@ describe("on the page", () => {
       { id: "c", name: "Odd", base_url: "not a url", model: "m", mine: true },
     ] };
     expect(ownEndpoints(st)).toEqual([
-      { id: "a", name: "Mine", model: "m", host: "openrouter.ai", key: "…1234" },
-      { id: "c", name: "Odd", model: "m", host: "", key: "" },
+      { id: "a", name: "Mine", model: "m", host: "openrouter.ai", key: "…1234", base_url: "https://openrouter.ai/api/v1" },
+      { id: "c", name: "Odd", model: "m", host: "", key: "", base_url: "not a url" },
     ]);
     expect(ownEndpoints(null)).toEqual([]);
     expect(ownEndpoints({ endpoints: "x" })).toEqual([]);
