@@ -2,6 +2,7 @@ import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import { createOpenRouter } from "@openrouter/ai-sdk-provider";
 import { extractReasoningMiddleware, wrapLanguageModel, type LanguageModel } from "ai";
 import { isDown, pickLocalModel } from "./localModel";
+import type { EndpointCreds, KeyKind } from "./credit";
 
 // The assistant's model. OpenRouter by default: Gemini Flash (thinking) — thinking is on by
 // default for these models, so no special config is needed; `sendReasoning: true` on the
@@ -58,8 +59,16 @@ export async function localModelNow(choice?: unknown): Promise<string | undefine
   return model;
 }
 
+/** Which key a turn runs on: the person's own endpoint (`own`, fetched by the route), our GPUs, or the platform's
+ *  OpenRouter key (the one the AI credit counts; the route checks it before the turn). */
+export function chatKey(choice?: unknown, own?: EndpointCreds | null): KeyKind {
+  if (own) return "own";
+  return providerFor(choice) === "ollama" ? "local" : "house";
+}
+
 /** The model id the usage log records. */
-export function chatModelId(choice?: unknown, local?: string): string {
+export function chatModelId(choice?: unknown, local?: string, own?: EndpointCreds | null): string {
+  if (own) return `own/${own.model}`;
   return providerFor(choice) === "ollama" ? `ollama/${local ?? (isCode(choice) ? codeModel() : localModel())}` : cloudModel();
 }
 
@@ -116,7 +125,8 @@ export async function chatChoicesNow(fetcher: typeof fetch = fetch): Promise<Ret
 }
 
 /** What an answer is labelled with in the chat: which side served it and the model's name. */
-export function chatTag(choice?: unknown, local?: string): { llm: ChatChoice; model: string } {
+export function chatTag(choice?: unknown, local?: string, own?: EndpointCreds | null): { llm: ChatChoice | "own"; model: string } {
+  if (own) return { llm: "own", model: `${own.name} · ${modelLabel(own.model)}` };
   if (isCode(choice)) return { llm: "code", model: modelLabel(local ?? codeModel()) };
   return providerFor(choice) === "ollama" ? { llm: "local", model: modelLabel(local ?? localModel()) } : { llm: "cloud", model: modelLabel(cloudModel()) };
 }
@@ -129,7 +139,14 @@ const openrouter = createOpenRouter({
   },
 });
 
-export function chatModel(choice?: unknown, local?: string): LanguageModel {
+/** The person's own endpoint (an OpenAI-compatible API: base URL, key, model), called from this server. */
+function ownModel(own: EndpointCreds): LanguageModel {
+  const p = createOpenAICompatible({ name: "own", baseURL: own.base_url.replace(/\/$/, ""), apiKey: own.api_key || undefined });
+  return wrapLanguageModel({ model: p(own.model), middleware: extractReasoningMiddleware({ tagName: "think" }) });
+}
+
+export function chatModel(choice?: unknown, local?: string, own?: EndpointCreds | null): LanguageModel {
+  if (own) return ownModel(own);
   if (providerFor(choice) === "ollama") {
     const ollama = createOpenAICompatible({
       name: "ollama",
@@ -142,5 +159,6 @@ export function chatModel(choice?: unknown, local?: string): LanguageModel {
     // the middleware lifts it out, so it shows as thinking, not as the answer (and is not sent back as history).
     return wrapLanguageModel({ model: ollama(local ?? (isCode(choice) ? codeModel() : localModel())), middleware: extractReasoningMiddleware({ tagName: "think" }) });
   }
-  return openrouter(cloudModel());
+  // usage.include: OpenRouter says what each call cost (providerMetadata.openrouter.usage.cost), logged with the turn
+  return openrouter(cloudModel(), { usage: { include: true } });
 }
