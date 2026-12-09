@@ -4,7 +4,7 @@ import { MicButton } from "@/components/MicButton";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ModelPicker, ModelTag, useChatModel } from "@/components/chat/ModelPicker";
-import { AddKeyDialog, CreditChoice } from "@/components/chat/AICredit";
+import { AddKeyDialog, CreditChoice, TopUpDialog, TopUpReturn } from "@/components/chat/AICredit";
 import { creditErrorOf } from "@/lib/ai/credit";
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, lastAssistantMessageIsCompleteWithToolCalls } from "ai";
@@ -126,6 +126,7 @@ export function CoreChat({ context, onOpen, signedIn, onSignIn }: {
   // cloud, local or the person's own key (#1215), picked in the panel's header, which also says what is left of their AI credit
   const { options: llmOptions, choice: llmChoice, setChoice: setLlm, ref: llmRef, credit: aiCredit, endpoints: ownKeys, refresh: refreshCredit } = useChatModel(authToken);
   const [addingKey, setAddingKey] = useState(false);
+  const [toppingUp, setToppingUp] = useState(false);   // the top-up pack picker (PascalSun/Groundwork#1219)
   // the panel header's slot for the chat's tools (CoreTraceMap renders it before this mounts)
   const [toolsSlot, setToolsSlot] = useState<HTMLElement | null>(null);
   useEffect(() => { const id = requestAnimationFrame(() => setToolsSlot(document.getElementById("corechat-tools"))); return () => cancelAnimationFrame(id); }, []);
@@ -229,7 +230,10 @@ export function CoreChat({ context, onOpen, signedIn, onSignIn }: {
     <div className="flex min-h-0 flex-1 flex-col">
       {/* the model (Cloud / Local) sits in the panel's header beside the close button (CoreTraceMap's slot) */}
       {toolsSlot && createPortal(<ModelPicker compact options={llmOptions} choice={llmChoice} onChange={setLlm} disabled={busy}
-        credit={aiCredit} onAddKey={() => setAddingKey(true)} />, toolsSlot)}
+        credit={aiCredit} onAddKey={() => setAddingKey(true)} onTopUp={() => setToppingUp(true)} />, toolsSlot)}
+      {toppingUp && aiCredit?.topup?.on && <TopUpDialog token={authToken} topup={aiCredit.topup} onClose={() => setToppingUp(false)} />}
+      {/* PascalSun/Groundwork#1219: back from Stripe, a notice, and the credit read again until the payment lands */}
+      <TopUpReturn credit={aiCredit} refresh={refreshCredit} />
       {addingKey && <AddKeyDialog token={authToken} known={ownKeys} onClose={() => setAddingKey(false)}
         onAdded={(_, added) => { setAddingKey(false); void refreshCredit(); if (added) { setLlm(`own:${added.id}`); if (creditStop) void regenerate(); } }} />}
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
@@ -285,6 +289,7 @@ export function CoreChat({ context, onOpen, signedIn, onSignIn }: {
         {!busy && creditStop && (
           <div className="my-2">
             <CreditChoice block={creditStop} endpoints={ownKeys} local={llmOptions.find((o) => o.id === "local") ?? null}
+              topup={aiCredit?.topup} onTopUp={() => setToppingUp(true)}
               onPick={(c) => { setLlm(c); void regenerate(); }} onAddKey={() => setAddingKey(true)} />
           </div>
         )}

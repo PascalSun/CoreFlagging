@@ -8,15 +8,29 @@
 // add in GeoThought's Model settings) or the local model (our GPUs). Each turn is logged with what it cost and which
 // key it ran on ("house", "own" or "local"); only house turns count against the credit.
 //
+// Past the credit a person may also top up (#1219): pay on Stripe's hosted Checkout page for credit that never expires;
+// the free credit is spent first each month, then the top-up balance. The platform says whether top-ups are offered
+// (`topup.on`: Stripe is set up, and the person has a limit at all) and what is left. The page only sends them to
+// Stripe and, back from it, shows a notice and reads the credit again: only Stripe's webhook adds credit.
+//
 // Keys never reach a page: the chat route fetches an endpoint's key from the platform with the service token and the
 // person's own bearer (POST /api/ai-credit/endpoint/), and calls the endpoint itself.
 
 export type HouseKey = { ok: boolean; reason: string | null; until: string | null; source: string | null };
+/** The person's top-ups (#1219), in Australian dollars: offered at all (`on`), what is left, what they paid. */
+export type TopUpInfo = {
+  on: boolean; currency: "AUD"; balance: number; paid: number; refunded?: number; packs: number[]; min: number; max: number;
+  fee: number; aud_per_usd?: number;
+  /** past the free credit this month, and going on on their top-up */
+  using?: boolean;
+};
 export type AICredit = {
   period: string; resets: string; unlimited: boolean; credit: number | null; spent: number; by_app: Record<string, number>;
   reserved: number; remaining: number | null; low: boolean; over: boolean;
   /** may they use the platform's key now; if not, why */
   allowed: boolean; why: "credit" | "house_key" | null; message: string | null; house_key: HouseKey;
+  /** top-ups (#1219); an older platform does not say */
+  topup?: TopUpInfo | null;
 };
 /** One of the person's own model endpoints, as a page sees it: never its key. */
 export type OwnEndpoint = { id: string; name: string; model: string; host: string; key: string };
@@ -24,6 +38,7 @@ export type OwnEndpoint = { id: string; name: string; model: string; host: strin
 export type CreditBlock = {
   error: "ai_credit"; why: "credit" | "house_key"; message: string;
   credit: number | null; spent: number | null; remaining: number | null; resets: string | null;
+  topup?: TopUpInfo | null;
 };
 /** The key a turn ran on: the platform's OpenRouter key, the person's own, or our GPUs. */
 export type KeyKind = "house" | "own" | "local";
@@ -60,7 +75,7 @@ export function blockOf(c: AICredit | null): CreditBlock | null {
   if (!c || c.allowed) return null;
   const why = c.why === "credit" ? "credit" : "house_key";
   return { error: "ai_credit", why, message: c.message || defaultMessage(why, c.credit),
-           credit: c.credit, spent: c.spent ?? null, remaining: c.remaining, resets: c.resets ?? null };
+           credit: c.credit, spent: c.spent ?? null, remaining: c.remaining, resets: c.resets ?? null, topup: c.topup ?? null };
 }
 
 function defaultMessage(why: CreditBlock["why"], credit: number | null): string {
@@ -204,3 +219,72 @@ export const KEY_PRESETS = [
   { key: "anthropic", label: "Anthropic", base: "https://api.anthropic.com/v1", model: "claude-haiku-5-5", hint: "sk-ant-…" },
   { key: "self", label: "Self-hosted", base: "https://", model: "qwen3:8b", hint: "if it needs one" },
 ] as const;
+
+// ── top-ups (#1219) ──────────────────────────────────────────────────────────────────────────────────────────────
+
+/** "A$9.09". */
+export const aud = (n: number) => `A$${(Math.round(n * 100) / 100).toFixed(2)}`;
+
+/** Whether to offer a top-up: the platform offers them, and the cloud model is stopped by the person's credit, not by
+ *  our own key being out of money (topping up would not help then: only the local model or their own key would). */
+export function topUpOffered(t: TopUpInfo | null | undefined, why: CreditBlock["why"] | null | undefined, houseOk = true): boolean {
+  return !!t?.on && why !== "house_key" && houseOk;
+}
+
+/** Roughly what a payment gives as credit: the price less GST (Australian buyers) over the fee. */
+export function creditFor(amount: number, fee: number, gst: boolean): number {
+  return Math.floor(((gst ? amount / 1.1 : amount) / (fee || 1.4)) * 100) / 100;
+}
+
+/** An amount typed in ("12", "A$12.50", "12.5") as dollars, or what is wrong with it. */
+export function parseAmount(raw: string, min: number, max: number): { ok: true; amount: number } | { ok: false; error: string } {
+  const t = raw.trim().replace(/^a?\$/i, "").replace(/,/g, "");
+  if (!/^\d+(\.\d{1,2})?$/.test(t)) return { ok: false, error: "Enter an amount in Australian dollars." };
+  const n = Number(t);
+  if (n < min) return { ok: false, error: `The smallest top-up is ${aud(min)}.` };
+  if (n > max) return { ok: false, error: `The largest top-up is ${aud(max)}.` };
+  return { ok: true, amount: n };
+}
+
+/** Back from Stripe: what the page's address says (?topup=success|cancel), or null. */
+export function topUpReturn(search: string): "success" | "cancel" | null {
+  const v = new URLSearchParams(search).get("topup");
+  return v === "success" || v === "cancel" ? v : null;
+}
+
+/** The page's address without ?topup= (so a reload does not show the notice again). */
+export function withoutTopUp(href: string): string {
+  const u = new URL(href);
+  u.searchParams.delete("topup");
+  return u.toString();
+}
+
+/** The payment has landed: the platform counts more paid than before the person left for Stripe. */
+export function topUpLanded(before: TopUpInfo | null | undefined, now: TopUpInfo | null | undefined): boolean {
+  return !!now && now.paid > (before?.paid ?? 0) + 0.001;
+}
+
+/** Ask this site's server for a Stripe Checkout page for a top-up; the page then goes there. */
+export async function startTopUp(o: { token: string; amount: number; returnTo: string; fetcher?: typeof fetch }): Promise<{ url: string } | { error: string }> {
+  const { token, amount, returnTo, fetcher = fetch } = o;
+  try {
+    const r = await fetcher("/api/ai-credit/topup", {
+      method: "POST", cache: "no-store",
+      headers: { "content-type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ amount_aud: amount, return_to: returnTo }),
+    });
+    const d = (await r.json().catch(() => null)) as { url?: string; error?: string; message?: string } | null;
+    if (r.ok && d?.url && /^https:\/\/checkout\.stripe\.com\//.test(d.url)) return { url: d.url };
+    if (d?.error === "topups_off") return { error: "Top-ups are not available right now." };
+    return { error: d?.message ?? "The payment page did not open. Try again in a minute." };
+  } catch {
+    return { error: "The site did not answer. Try again." };
+  }
+}
+
+/** The menu's top-up line: "Top-up balance: A$8.31"; null when there is none. */
+export function topUpLine(c: AICredit | null | undefined): string | null {
+  const t = c?.topup;
+  if (!t || !(t.balance > 0)) return null;
+  return `Top-up balance: ${aud(t.balance)}${t.using ? ", in use" : ""}`;
+}

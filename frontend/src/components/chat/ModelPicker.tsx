@@ -3,9 +3,9 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { KeyboardEvent, RefObject } from "react";
 import { createPortal } from "react-dom";
-import { Check, ChevronDown, Cloud, Code, Cpu, KeyRound, Plus } from "lucide-react";
+import { Check, ChevronDown, Cloud, Code, Cpu, CreditCard, KeyRound, Plus } from "lucide-react";
 import { busy as deep } from "@/lib/ai/localModel";
-import { creditLeft, dollars, OWN, spendByApp, type AICredit, type OwnEndpoint } from "@/lib/ai/credit";
+import { aud, creditLeft, dollars, OWN, spendByApp, topUpLine, topUpOffered, type AICredit, type OwnEndpoint } from "@/lib/ai/credit";
 
 // Cloud (OpenRouter), local or code (our own GPUs, through the LLM gateway) for the assistant, picked in the assistant's
 // header (`compact`: an icon button among the header's icons) or, where a page has no header, as a pill.
@@ -14,7 +14,8 @@ import { creditLeft, dollars, OWN, spendByApp, type AICredit, type OwnEndpoint }
 // The list is our own menu (a popover by the button; a small sheet on phones), not the device's select.
 // #1215: the person's own model keys (the platform's, the same as GeoThought's Model settings) are listed too, as
 // "own:<id>", and the menu's foot says what is left of their AI credit this month, every app together, and offers to
-// add a key. The same file in the hub, MineTrace and CoreFlagging: change all three.
+// add a key. #1219: the foot also shows the person's top-up balance and offers a top-up (when the platform does).
+// The same file in the hub, MineTrace and CoreFlagging: change all three.
 
 export type ChatChoice = "cloud" | "local" | "code" | `own:${string}`;
 type Base = "cloud" | "local" | "code";
@@ -119,7 +120,7 @@ function usePhone(): boolean {
 }
 
 /** The button: an icon in the assistant's header (`compact`) or a small pill; the list opens our own menu. */
-export function ModelPicker({ options, choice, onChange, disabled, compact, credit, onAddKey }: {
+export function ModelPicker({ options, choice, onChange, disabled, compact, credit, onAddKey, onTopUp }: {
   options: Option[]; choice: ChatChoice | null; onChange: (c: ChatChoice) => void; disabled?: boolean;
   /** an icon button the size of the assistant header's other icons (the header's toolbar), not a labelled pill */
   compact?: boolean;
@@ -127,6 +128,8 @@ export function ModelPicker({ options, choice, onChange, disabled, compact, cred
   credit?: AICredit | null;
   /** add one of their own keys (the menu's foot offers it) */
   onAddKey?: () => void;
+  /** top up their AI credit (#1219; offered at the foot when the platform offers top-ups) */
+  onTopUp?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
@@ -173,6 +176,7 @@ export function ModelPicker({ options, choice, onChange, disabled, compact, cred
       )}
       {open && <ModelMenu anchor={button} options={options} choice={cur.id} queues={{ local: qLocal, code: qCode }} sending={!!disabled}
         credit={credit} onAddKey={onAddKey && (() => { close(false); onAddKey(); })}
+        onTopUp={onTopUp && topUpOffered(credit?.topup, null, credit?.house_key?.ok !== false) ? () => { close(false); onTopUp(); } : undefined}
         onPick={(c) => { onChange(c); close(); }} onClose={close} />}
     </>
   );
@@ -183,6 +187,7 @@ function cloudState(c?: AICredit | null): { text: string; tone: string } | null 
   if (!c) return null;
   if (!c.house_key?.ok) return { text: "Out of credit for now: use your own key or the local model", tone: "text-rose-600" };
   if (c.unlimited || c.credit == null) return null;
+  if (c.over && c.topup?.using) return { text: `Free credit used; on your top-up (${aud(c.topup.balance)} left)`, tone: "text-slate-500" };
   if (c.over) return { text: "This month's AI credit is used up", tone: "text-rose-600" };
   const left = creditLeft(c) ?? "";
   return { text: left.charAt(0).toUpperCase() + left.slice(1), tone: c.low ? "text-amber-700" : "text-slate-500" };
@@ -190,9 +195,9 @@ function cloudState(c?: AICredit | null): { text: string; tone: string } | null 
 
 /** The list: a glass popover by the button, or a small sheet at the foot of a phone's screen. A listbox: arrows, Home,
  *  End, Enter or Space to pick; Esc, a tap outside or Tab to close; focus goes back to the button. */
-function ModelMenu({ anchor, options, choice, queues, sending, credit, onAddKey, onPick, onClose }: {
+function ModelMenu({ anchor, options, choice, queues, sending, credit, onAddKey, onTopUp, onPick, onClose }: {
   anchor: RefObject<HTMLButtonElement | null>; options: Option[]; choice: ChatChoice; queues: { local: Queue | null; code: Queue | null }; sending: boolean;
-  credit?: AICredit | null; onAddKey?: () => void;
+  credit?: AICredit | null; onAddKey?: () => void; onTopUp?: () => void;
   onPick: (c: ChatChoice) => void; onClose: (refocus?: boolean) => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
@@ -265,6 +270,7 @@ function ModelMenu({ anchor, options, choice, queues, sending, credit, onAddKey,
   });
 
   const spent = spendByApp(credit);
+  const balance = topUpLine(credit);
   const panel = (
     <div ref={box}
       className={phone
@@ -275,7 +281,7 @@ function ModelMenu({ anchor, options, choice, queues, sending, credit, onAddKey,
         onKeyDown={onKey} className="rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-sky-500">
         {rows}
       </div>
-      {(onAddKey || (credit && !credit.unlimited && credit.credit != null)) && (
+      {(onAddKey || onTopUp || (credit && !credit.unlimited && credit.credit != null)) && (
         <div className="mt-1 border-t border-slate-900/5 px-3 pb-1 pt-2 text-[11.5px] leading-snug text-slate-500">
           {credit && !credit.unlimited && credit.credit != null && (
             <p data-testid="ai-credit-line">
@@ -283,12 +289,21 @@ function ModelMenu({ anchor, options, choice, queues, sending, credit, onAddKey,
               <span className="block">Spent {dollars(credit.spent)} across all apps{spent ? ` (${spent})` : ""}. Your own key and the local model do not count.</span>
             </p>
           )}
-          {onAddKey && (
-            <button type="button" onClick={onAddKey}
-              className="mt-1.5 inline-flex items-center gap-1 rounded-md px-1 py-0.5 font-medium text-sky-700 hover:bg-sky-50 focus-visible:outline-2 focus-visible:outline-sky-500">
-              <Plus size={12} aria-hidden /> Add your own API key
-            </button>
-          )}
+          {balance && <p data-testid="ai-topup-line" className="mt-1 font-medium text-slate-700">{balance}</p>}
+          <div className="mt-1.5 flex flex-wrap gap-x-2">
+            {onAddKey && (
+              <button type="button" onClick={onAddKey}
+                className="inline-flex items-center gap-1 rounded-md px-1 py-0.5 font-medium text-sky-700 hover:bg-sky-50 focus-visible:outline-2 focus-visible:outline-sky-500">
+                <Plus size={12} aria-hidden /> Add your own API key
+              </button>
+            )}
+            {onTopUp && (
+              <button type="button" onClick={onTopUp} data-testid="ai-topup-link"
+                className="inline-flex items-center gap-1 rounded-md px-1 py-0.5 font-medium text-sky-700 hover:bg-sky-50 focus-visible:outline-2 focus-visible:outline-sky-500">
+                <CreditCard size={12} aria-hidden /> Top up
+              </button>
+            )}
+          </div>
         </div>
       )}
     </div>
