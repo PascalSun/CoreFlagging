@@ -30,9 +30,12 @@ WORKDIR /app
 ENV NODE_ENV=production HOSTNAME=0.0.0.0 PORT=3000
 ARG NEXT_PUBLIC_BUILD_ID
 ENV NEXT_PUBLIC_BUILD_ID=$NEXT_PUBLIC_BUILD_ID
-COPY --from=build /app/.next/standalone ./
-COPY --from=build /app/.next/static ./.next/static
+# owned by node, which runs the server: otherwise it cannot write /app/.next/cache and logs EACCES on every page
+# render (Groundwork#1191 made the same fix)
+COPY --from=build --chown=node:node /app/.next/standalone ./
+COPY --from=build --chown=node:node /app/.next/static ./.next/static
 COPY --from=build /app/public ./public
+RUN mkdir -p /app/.next/cache && chown -R node:node /app/.next
 EXPOSE 3000
 USER node
 CMD ["node", "server.js"]
